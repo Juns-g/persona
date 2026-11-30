@@ -121,4 +121,28 @@ describe("service worker page loads", () => {
     const { res } = run(async () => { throw new TypeError("Failed to fetch"); }, saved);
     expect(await res).toBe(saved);
   });
+
+  it("hands custom web_shell responses straight to the browser without caching and triggers cache cleanup", async () => {
+    const custom = new Response("<html>custom</html>", {
+      status: 200,
+      headers: { "Content-Type": "text/html", "X-Persona-Web-Shell": "ext/main" },
+    });
+    const kept: Response[] = [];
+    const waits: Promise<unknown>[] = [];
+    let dropped = 0;
+    const res = shellResponse({
+      fetch: async () => custom,
+      cached: async () => html("<html>old</html>"),
+      keep: async (r) => kept.push(r),
+      onCustomShell: async () => {
+        dropped += 1;
+      },
+      waitUntil: (p) => waits.push(p),
+      timeoutMs: 3500,
+    });
+    expect(await res).toBe(custom);
+    await Promise.all(waits);
+    expect(kept).toHaveLength(0);
+    expect(dropped).toBe(1);
+  });
 });

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"github.com/nwverse/persona/server/internal/recordingwire"
 	"net/http"
 	"slices"
 	"strings"
@@ -12,7 +13,6 @@ import (
 	"github.com/nwverse/persona/server/internal/assistantwire"
 	"github.com/nwverse/persona/server/internal/i18n"
 	"github.com/nwverse/persona/server/internal/identity"
-	"github.com/nwverse/persona/server/internal/kb"
 	"github.com/nwverse/persona/server/internal/proto"
 	"github.com/nwverse/persona/server/internal/rpc"
 	"github.com/nwverse/persona/server/internal/textfmt"
@@ -65,14 +65,15 @@ type busTranscript struct {
 	machine, session string
 }
 
-func (b busTranscript) ItemsAfter(ctx context.Context, after int) ([]proto.Item, bool, int, error) {
+func (b busTranscript) ItemsAfter(ctx context.Context, after int) ([]proto.Item, bool, int, string, error) {
 	var res struct {
 		Items     []proto.Item `json:"items"`
 		MoreAfter bool         `json:"more_after"`
 		ToSeq     int          `json:"to_seq"`
+		History   string       `json:"history"`
 	}
 	err := b.s.call(ctx, b.machine, DeviceSessionItems, map[string]any{"session_id": b.session, "after_seq": after, "lazy_images": true}, &res)
-	return res.Items, res.MoreAfter, res.ToSeq, err
+	return res.Items, res.MoreAfter, res.ToSeq, res.History, err
 }
 
 func (b busTranscript) Full(ctx context.Context, id string) (proto.Item, error) {
@@ -141,10 +142,10 @@ const (
 
 // actionTodos makes a to-do of each of the actions named of list (the core's to-dos, Host.ActionTodos), after
 // checking each is one: an unknown one makes none.
-func (s *Recordings) actionTodos(ctx context.Context, list []kb.MinutesAction, actions []string, kind, recording string, version int,
-	note func(kb.MinutesAction) string) (out []any, made, byTask map[string]string, err error) {
+func (s *Recordings) actionTodos(ctx context.Context, list []recordingwire.MinutesAction, actions []string, kind, recording string, version int,
+	note func(recordingwire.MinutesAction) string) (out []any, made, byTask map[string]string, err error) {
 	for _, a := range actions {
-		if !slices.ContainsFunc(list, func(m kb.MinutesAction) bool { return m.ID == a }) {
+		if !slices.ContainsFunc(list, func(m recordingwire.MinutesAction) bool { return m.ID == a }) {
 			return nil, nil, nil, unknownActionError(a)
 		}
 	}

@@ -214,8 +214,8 @@ func (n *Node) spawnAssistantWith(id, cwd, launcher string, resume, spare bool, 
 		// this; a compaction (assistant_compact.go) resumes a process that is not running through here alone.
 		return nil, errGuestAgent
 	}
-	if agent == "codex" {
-		return n.spawnCodex(id, cwd, launcher, resume, spare, options...)
+	if agent == "codex" || agent == traexAgent {
+		return n.spawnAssistantAppServer(agent, id, cwd, launcher, resume, spare, "", options...)
 	}
 	if id == "" {
 		id = newUUID()
@@ -295,7 +295,7 @@ func (n *Node) assistantCLICommand(shell, launcher, cwd string, itself bool, arg
 	if itself {
 		command = commandInProfile("command claude", envValue(env, "CLAUDE_CONFIG_DIR"), scriptPath)
 	}
-	argv := append([]string{shell, "-ic", `echo ` + assistantShellReady + `; ` + command + ` "$@"`, "persona"}, args...)
+	argv := append([]string{shell, shellFlag(shell), `echo ` + assistantShellReady + `; ` + command + ` "$@"`, "persona"}, args...)
 	if _, managed := n.managedLauncher(launcher); !managed {
 		base := env
 		argv, env, _ = wrapAgent("assistant", n.home, n.dir, cwd, settingsArgs(args),
@@ -376,9 +376,11 @@ func (n *Node) spawnClaudeWith(id, cwd, launcher string, resume, spare bool, rou
 	// The node resolves the original upstream before substituting the local endpoint.
 	// A launcher/policy overriding our final settings simply never reaches it.
 	startedCacheProxy := false
-	cacheProxy := n.startCacheWarm(id, launcher, compaction, execution, spare || guest || round.anchor != "")
+	cacheProxy, cacheNoProxyUpper, cacheNoProxyLower := n.startCacheWarmWith(id, launcher, cwd, settings, configPath, compaction, execution, spare || guest || round.anchor != "")
 	if cacheProxy != nil {
 		compaction.cacheProxyBase = cacheProxy.BaseURL()
+		compaction.cacheProxyNoProxyUpper = cacheNoProxyUpper
+		compaction.cacheProxyNoProxyLower = cacheNoProxyLower
 	}
 	defer func() {
 		if cacheProxy != nil && !startedCacheProxy {
@@ -453,7 +455,11 @@ func (n *Node) spawnClaudeWith(id, cwd, launcher string, resume, spare bool, rou
 	env := identity.Environment(withoutEnv(os.Environ(), []string{toolSearchEnv, categoriesEnv}), append(startEnv, compaction.env()...)...)
 	env = n.claudeProcessEnv(env, configDir)
 	if cacheProxy != nil {
-		env = identity.Environment(env, "ANTHROPIC_BASE_URL="+cacheProxy.BaseURL())
+		env = identity.Environment(env,
+			"ANTHROPIC_BASE_URL="+cacheProxy.BaseURL(),
+			"NO_PROXY="+compaction.cacheProxyNoProxyUpper,
+			"no_proxy="+compaction.cacheProxyNoProxyLower,
+		)
 	}
 	gateEnv, releaseGates := n.assistantLarkEnv(cwd, id) // its addresses at the gate proxy go with the process
 	if guest {
@@ -548,7 +554,7 @@ func (n *Node) spawnClaudeWith(id, cwd, launcher string, resume, spare bool, rou
 	// launcher environment/policy can override a flag. syncAssistantModes must
 	// receive its ACK before the user's first input, just as for live changes.
 	p := &assistantProc{cacheProxy: cacheProxy, id: id, agent: "claude", launcher: launcher, cwd: cwd, cmd: cmd, stdin: stdin, exited: make(chan struct{}), ready: make(chan struct{}),
-		stderrDone: make(chan struct{}), born: time.Now(), lastActive: time.Now(), mode: startMode, canBypass: startMode == proto.ModeBypass, model: processExecution, fingerprint: n.executionFingerprint(launcher, processExecution),
+		stderrDone: make(chan struct{}), born: time.Now(), lastActive: time.Now(), mode: startMode, canBypass: startMode == proto.ModeBypass, model: processExecution, fingerprint: n.executionFingerprint(launcher, processExecution), procKey: n.processKey(launcher, processExecution),
 		instructions: instructions, personaMCPOnly: !legacyMCP, categories: categories, guest: guest, origin: execution.Origin, compactIdleAt: compaction.idle(), declaredWindow: compaction.declared(),
 		round: round.anchor != "", toolSet: round.toolSet, toolSearch: toolSearch, endpoint: compaction.endpoint, tui: tui, tuiNote: tuiNote}
 	startedCacheProxy = true
@@ -568,7 +574,7 @@ func (n *Node) spawnClaudeWith(id, cwd, launcher string, resume, spare bool, rou
 	go watchAssistantStderr(n.logger, p, stderr)
 	go n.readAssistant(p, stdout)
 	go func() {
-		_ = cmd.Wait()
+		waitErr := cmd.Wait()
 		if cacheProxy != nil {
 			cacheProxy.CloseListener()
 		}
@@ -606,6 +612,7 @@ func (n *Node) spawnClaudeWith(id, cwd, launcher string, resume, spare bool, rou
 			n.finishAssistantRecoveryOnExit(p, recovery)
 			return
 		}
+		n.recordAssistantExitError(id, p, waitErr)
 		n.emitDelta(id, "")
 		n.notifySessions()
 	}()

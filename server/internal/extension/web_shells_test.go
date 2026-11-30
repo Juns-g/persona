@@ -82,6 +82,21 @@ func TestCheckAndReadWebShellFiles(t *testing.T) {
 	if err := CheckWebShellFiles(ws, root); err == nil || !strings.Contains(err.Error(), "symlink") {
 		t.Fatalf("expected symlink error, got %v", err)
 	}
+	_ = os.Remove(link)
+
+	// A bundle dir symlink pointing outside the package is rejected by both CheckWebShellFiles and ReadWebShellFiles.
+	outsideDir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(outsideDir, "index.html"), []byte("<html>outside</html>"), 0o644)
+	escapedWS := WebShellItem{ID: "escaped", Name: "Escaped", Dir: "ext-link"}
+	if err := os.Symlink(outsideDir, filepath.Join(root, "ext-link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckWebShellFiles(escapedWS, root); err == nil || !strings.Contains(err.Error(), "escapes") {
+		t.Fatalf("expected escape error from CheckWebShellFiles, got %v", err)
+	}
+	if _, err := ReadWebShellFiles(escapedWS, root); err == nil || !strings.Contains(err.Error(), "escapes") {
+		t.Fatalf("expected escape error from ReadWebShellFiles, got %v", err)
+	}
 }
 
 func TestWebShellPermissionsAndDigest(t *testing.T) {
@@ -127,6 +142,13 @@ func TestWebShellPermissionsAndDigest(t *testing.T) {
 	}
 	if added := Added(one, two); len(added) != 1 || added[0].Key != "web_shells" || !strings.Contains(added[0].Detail, "Ops") || strings.Contains(added[0].Detail, "Focus") {
 		t.Fatalf("unexpected Added lines: %+v", added)
+	}
+	relocated, err := Parse([]byte(`{"manifest_version": 1, "id": "kit", "name": "Kit", "version": "1.3.0", "contributes": {"themes": [{"id": "t", "name": "T", "light": {"accent": "#112233"}, "dark": {"accent": "#DDEEFF"}}], "web_shells": [{"id": "focus", "name": "Focus", "dir": "other-dist"}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !MorePermissions(installed(one), relocated) {
+		t.Fatal("changing a web_shell dir for an existing id should require new consent")
 	}
 }
 

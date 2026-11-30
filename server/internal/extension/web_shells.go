@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -139,7 +140,7 @@ func walkWebShellFiles(ws WebShellItem, root string, load bool) (map[string][]by
 		return nil, fmt.Errorf("web_shell %s: dir %s is missing from the package", ws.ID, ws.Dir)
 	}
 	relDir, err := filepath.Rel(rootResolved, dirResolved)
-	if err != nil || !inside(filepath.ToSlash(relDir)) {
+	if err != nil || relDir == "." || !inside(filepath.ToSlash(relDir)) {
 		return nil, fmt.Errorf("web_shell %s: dir %s escapes the package", ws.ID, ws.Dir)
 	}
 	fi, err := os.Stat(dirResolved)
@@ -177,6 +178,14 @@ func walkWebShellFiles(ws WebShellItem, root string, load bool) (map[string][]by
 		if d.Type()&os.ModeSymlink != 0 {
 			return fmt.Errorf("web_shell %s: %s: symlinks are not allowed", ws.ID, slash)
 		}
+		resolved, err := filepath.EvalSymlinks(p)
+		if err != nil {
+			return err
+		}
+		relFromRoot, err := filepath.Rel(rootResolved, resolved)
+		if err != nil || relFromRoot == "." || !inside(filepath.ToSlash(relFromRoot)) {
+			return fmt.Errorf("web_shell %s: %s escapes the package", ws.ID, slash)
+		}
 		if d.IsDir() {
 			return nil
 		}
@@ -204,9 +213,23 @@ func walkWebShellFiles(ws WebShellItem, root string, load bool) (map[string][]by
 			hasIndex = true
 		}
 		if load {
-			b, err := os.ReadFile(p)
+			f, err := os.Open(resolved)
 			if err != nil {
 				return err
+			}
+			fInfo, statErr := f.Stat()
+			if statErr != nil {
+				_ = f.Close()
+				return statErr
+			}
+			if !fInfo.Mode().IsRegular() {
+				_ = f.Close()
+				return fmt.Errorf("web_shell %s: %s: non-regular file", ws.ID, slash)
+			}
+			b, readErr := io.ReadAll(io.LimitReader(f, WebShellMaxFile+1))
+			_ = f.Close()
+			if readErr != nil {
+				return readErr
 			}
 			if int64(len(b)) > WebShellMaxFile {
 				return fmt.Errorf("web_shell %s: %s exceeds %d bytes", ws.ID, slash, WebShellMaxFile)

@@ -96,18 +96,29 @@ async function dropBuiltInCaches() {
   await Promise.allSettled([caches.delete(SHELL_CACHE), caches.delete(ASSET_CACHE), worker.registration.unregister()]);
 }
 
+// When Cookie Store API is available and a custom web_shell cookie is active, skip the cached built-in shell fallback so
+// a slow first bundle RPC cannot lose the race to a stale cached built-in page.
+async function hasActiveCustomShellCookie(): Promise<boolean> {
+  const store = (worker as unknown as { cookieStore?: { get: (name: string) => Promise<{ value?: string } | null> } }).cookieStore;
+  if (!store?.get) return false;
+  try {
+    const c = await store.get("persona_web_shell");
+    const raw = c?.value ? decodeURIComponent(c.value).trim() : "";
+    return Boolean(raw) && raw !== "builtin" && raw !== "default" && raw.includes("/");
+  } catch {
+    return false;
+  }
+}
+
 // The hub's shell when it answers within SHELL_TIMEOUT_MS (and it's kept for next time); the cached one when it's slow,
 // unreachable or fails; a redirect or 401/403 (an expired sign-in) goes to the browser so it follows it
 // (lib/sw-shell.ts). Without a cached shell, whatever the hub does.
 function shell(e: FetchEvent): Promise<Response> {
   return shellResponse({
-    fetch: async () => {
-      const r = await fetch(e.request);
-      if (r.headers.has("X-Persona-Web-Shell")) await dropBuiltInCaches();
-      return r;
-    },
-    cached: () => caches.match("/", { cacheName: SHELL_CACHE }),
+    fetch: () => fetch(e.request),
+    cached: async () => ((await hasActiveCustomShellCookie()) ? undefined : caches.match("/", { cacheName: SHELL_CACHE })),
     keep: keepShell,
+    onCustomShell: () => dropBuiltInCaches(),
     waitUntil: (p) => e.waitUntil(p),
     timeoutMs: SHELL_TIMEOUT_MS,
   });

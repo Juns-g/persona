@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"github.com/nwverse/persona/server/internal/assistantwire"
 	"github.com/nwverse/persona/server/internal/lazyre"
 	"github.com/nwverse/persona/server/internal/proto"
+	"github.com/nwverse/persona/server/internal/rpc"
 	"github.com/nwverse/persona/server/internal/textfmt"
 )
 
@@ -325,12 +327,14 @@ func cleanHealth(r LauncherHealth) LauncherHealth {
 }
 
 // cleanCheck cleans a check's answer as it is handed on: a node from before the cleanup still sends the terminal's
-// escapes and shell startup noise in it.
+// escapes and shell startup noise in it, and one from before #18444 an error line as a passing answer.
 func cleanCheck(c *proto.LauncherCheck) {
 	if c.Error != "" {
 		c.Error = textfmt.LauncherErrorSummary(c.Error, 400)
 	}
 	c.Answer = textfmt.StripTerminalEscapes(c.Answer)
+	// A node from before #18444 passes a check whose whole answer is the CLI's error line (a used-up quota).
+	c.FailOnCLIError()
 }
 
 // unusable: the record says the launcher does not work (its latest result, failed within healthStale). A usage limit
@@ -454,14 +458,35 @@ var launcherErrorKinds = []struct {
 	{errKindTimeout, lazyre.New(`(?i)context deadline exceeded|deadline exceeded|timed? ?out|秒内没有回答`)},
 }
 
-// classifyLauncherError names the class of a launcher's error, the first that matches.
+// classifyLauncherError names the class of a launcher's error, the first that matches. A CLI's own quota line (agy's
+// "⚠ RESOURCE_EXHAUSTED (code 429): …", proto.CLIErrorKind) is its account's limit, as the Antigravity runtime
+// classes the same error in a turn: nothing on the machine is broken, so no repair is tried (#18444).
 func classifyLauncherError(text string) string {
+	if kind, _ := proto.CLIErrorKind(text); kind == proto.CLIErrorQuota {
+		return errKindUsageLimit
+	}
 	for _, k := range launcherErrorKinds {
 		if k.re.MatchString(text) {
 			return k.kind
 		}
 	}
 	return errKindOther
+}
+
+// codedLauncherErrorKinds are the node's coded start failures that name their class themselves. Their words are in the
+// node's language, so the class comes from the code, never from a guess at the text.
+var codedLauncherErrorKinds = map[string]string{
+	proto.CodeCodexNotLoggedIn: errKindAuth, // Codex opened on its sign-in screen (node/codex_start.go)
+}
+
+// codedLauncherErrorKind is the class err's code names (codedLauncherErrorKinds), "" when it names none: its words
+// are then what classifyLauncherError reads.
+func codedLauncherErrorKind(err error) string {
+	var re *rpc.Error
+	if errors.As(err, &re) {
+		return codedLauncherErrorKinds[re.Code]
+	}
+	return ""
 }
 
 // repairNow: a current failure the repairs know right away; the others wait for a second one in a row. Never a usage limit or

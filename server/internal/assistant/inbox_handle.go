@@ -312,7 +312,7 @@ func (b *inboxBook) escalateWithPolicy(since, now time.Time, policy replyPolicyS
 	var changed []*inboxWrite
 	for _, it := range b.items {
 		a := it.Agent
-		if it.VisibilityExcluded || !it.open() || it.Context == "" ||
+		if it.VisibilityExcluded || !it.open() || it.externallyRouted() || it.Context == "" ||
 			a != nil && (a.Of == it.Last && !a.InterruptedByDisable || a.savingRetry) {
 			continue
 		}
@@ -359,7 +359,7 @@ func (s *Service) conversationsByEvent(ctx context.Context) map[string]SessionRe
 	}
 	out, at := map[string]SessionRef{}, map[string]time.Time{}
 	for sid, o := range b.m {
-		if o.Origin == OriginInbox && o.Ref != "" && !s.isWorkMachine(o.MachineID) && (at[o.Ref].IsZero() || o.At.After(at[o.Ref])) {
+		if o.Origin == OriginInbox && o.Ref != "" && (at[o.Ref].IsZero() || o.At.After(at[o.Ref])) {
 			out[o.Ref], at[o.Ref] = SessionRef{MachineID: o.MachineID, SessionID: sid}, o.At
 		}
 	}
@@ -471,15 +471,6 @@ func (s *Service) deliverNotes(ctx context.Context, it *InboxItem) {
 		a.ProcessingTurn = turn
 	}
 	b.mu.Unlock()
-	if s.isWorkMachine(machine) {
-		b.mu.Lock()
-		if it.Agent == a && a.SessionID == sid {
-			b.failHandling(it, i18n.T(s.lang(ctx), "assistant-start.work_machine"), time.Now())
-		}
-		b.mu.Unlock()
-		s.saveInbox(ctx, []*InboxItem{it})
-		return
-	}
 	// A failed quarantine write can roll an item back to its former pending notes and session ids. Reauthorize the
 	// current item, including merged members, immediately before those notes can enter an AI conversation.
 	allowed, visibilityErr := s.inboxVisibilityModelAllowed(ctx, it)
@@ -595,7 +586,7 @@ func (s *Service) linkTaskFor(ctx context.Context, it *InboxItem, tasks []prompt
 	b := &s.inbox
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if it.Agent != nil && id != "" && inboxTaskLinkEligible(it) {
+	if it.Agent != nil && id != "" && !it.externallyRouted() && inboxTaskLinkEligible(it) {
 		held := w != nil && b.holds(w)
 		it.Agent.TodoID = id
 		if held {
@@ -617,6 +608,7 @@ func (s *Service) judgeInboxTask(ctx context.Context, it *InboxItem, tasks []pro
 		return "", nil
 	}
 	sc := inboxScopeOf(it)
+	pr := inboxItemPR(it)
 	b.mu.Unlock()
 	if tasks = s.scopeInboxTasks(sc, tasks); len(tasks) == 0 {
 		return "", nil
@@ -648,6 +640,9 @@ func (s *Service) judgeInboxTask(ctx context.Context, it *InboxItem, tasks []pro
 		if t.ID == strings.TrimSpace(out.TaskID) {
 			if !judgeEvidence(t, out.Evidence) {
 				s.logf("inbox: %s: the judge named task %s without evidence from it (%q): not linked", it.ID, t.ID, clip(oneLine(out.Evidence), 80))
+				return "", nil
+			}
+			if pr != "" && !s.inboxTaskDeliversPR(ctx, t.ID, pr) {
 				return "", nil
 			}
 			return t.ID, nil

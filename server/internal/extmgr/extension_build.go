@@ -41,7 +41,12 @@ writing one:
                                     (settings and secrets from extension.dev.json: {"config": {…}, "secrets": {…}})
   test [<directory>]                build it for this machine and hold it to the hub's checks
   pack [<directory>] [--platforms linux-amd64,…] [--out dist] [--split]
-                                    build every platform and pack it; prints the sha256 and the index entry`
+                                    build every platform and pack it; prints the sha256 and the index entry
+publishing a private market:
+  keygen --out <file>               a new Ed25519 signing key: the private key to <file> (0600, PKCS #8 PEM), its
+                                    public key printed for market add --key / market key add
+  sign-index <persona-extensions.json> --key <file> [--key <file>…] [--out <file>]
+                                    sign the index with the official envelope format (several keys while rotating)`
 
 // extensionBuildCommand runs new, test and pack.
 func extensionBuildCommand(ctx context.Context, args []string, stdout, stderr io.Writer) error {
@@ -580,18 +585,19 @@ func (p *devProject) tarball(platforms []string) ([]byte, error) {
 		})
 	}
 	for _, ws := range p.manifest.WebShells() {
-		if ws.Dir == "" {
-			continue
+		if err := extension.CheckWebShellFiles(ws, p.dir); err != nil {
+			return nil, err
 		}
-		_ = filepath.WalkDir(filepath.Join(p.dir, filepath.FromSlash(ws.Dir)), func(path string, e fs.DirEntry, err error) error {
+		wsRoot := filepath.Join(p.dir, filepath.FromSlash(ws.Dir))
+		if err := filepath.WalkDir(wsRoot, func(path string, e fs.DirEntry, err error) error {
 			if err != nil {
-				return nil
+				return err
 			}
 			if e.Type()&os.ModeSymlink != 0 {
 				return nil
 			}
 			if e.IsDir() {
-				if e.Name() != "." && strings.HasPrefix(e.Name(), ".") {
+				if path != wsRoot && strings.HasPrefix(e.Name(), ".") {
 					return filepath.SkipDir
 				}
 				return nil
@@ -599,10 +605,15 @@ func (p *devProject) tarball(platforms []string) ([]byte, error) {
 			if strings.HasPrefix(e.Name(), ".") || !e.Type().IsRegular() {
 				return nil
 			}
-			rel, _ := filepath.Rel(p.dir, path)
+			rel, err := filepath.Rel(p.dir, path)
+			if err != nil {
+				return err
+			}
 			paths = append(paths, rel)
 			return nil
-		})
+		}); err != nil {
+			return nil, err
+		}
 	}
 	slices.Sort(paths)
 	paths = slices.Compact(paths)

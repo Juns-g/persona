@@ -13,6 +13,8 @@ type (
 	GroupFallbackResult = connectorwire.GroupFallbackResult
 	GroupNew            = connectorwire.GroupNew
 	GroupToolCall       = connectorwire.GroupToolCall
+	InboxMention        = connectorwire.InboxMention
+	MentionUserID       = connectorwire.MentionUserID
 	InboxReply          = connectorwire.InboxReply
 	InboxThing          = connectorwire.InboxThing
 	StatusChange        = connectorwire.StatusChange
@@ -30,6 +32,7 @@ const (
 	GroupMessagesBefore = connectorwire.GroupMessagesBefore
 	GroupSearch         = connectorwire.GroupSearch
 	TagBranch           = connectorwire.TagBranch
+	TagExternalObject   = connectorwire.TagExternalObject
 	TagChat             = connectorwire.TagChat
 	TagRepo             = connectorwire.TagRepo
 	TagSender           = connectorwire.TagSender

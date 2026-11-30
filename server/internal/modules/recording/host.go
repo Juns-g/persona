@@ -2,6 +2,8 @@ package recording
 
 import (
 	"context"
+	"github.com/nwverse/persona/server/internal/modules/recording/writers"
+	"github.com/nwverse/persona/server/internal/recordingwire"
 	"net/http"
 	"time"
 
@@ -44,6 +46,7 @@ type Host interface {
 	KBWake()
 	KBReadOnly(ctx context.Context) bool
 	KBConnected() bool
+	SpeakerTurnsImport() bool
 
 	// The manager's settings rows (nil store: none written, none read).
 	Setting(ctx context.Context, key string, out any) (bool, error)
@@ -59,8 +62,8 @@ type Host interface {
 	ChannelPushTo(ctx context.Context, machine, session, title, body, ref string, took func(id string) bool) (map[string]error, error)
 
 	// To-dos made of action items (minutes and day recaps).
-	ActionTodos(ctx context.Context, list []kb.MinutesAction, actions []string, kind, recording string, version int,
-		note func(kb.MinutesAction) string) (out []any, made, byTask map[string]string, err error)
+	ActionTodos(ctx context.Context, list []recordingwire.MinutesAction, actions []string, kind, recording string, version int,
+		note func(recordingwire.MinutesAction) string) (out []any, made, byTask map[string]string, err error)
 	ActionTodo(ctx context.Context, todoID string) string
 
 	// Models.
@@ -80,7 +83,6 @@ type Host interface {
 	TitleFixed(machine, id string, started time.Time, kind, topic string)
 	CanonicalMachine(machine string) string
 	SameMachine(a, b string) bool
-	IsWorkMachine(machine string) bool
 	AttendeeMachine(ctx context.Context, machine string) (ours, online bool)
 	AttendeeRow(ctx context.Context, machine, id string) (proto.Session, bool, error)
 	TurnSettling(machine, id string, now time.Time) bool
@@ -109,9 +111,9 @@ type Host interface {
 
 	// Recordings saved into a track (the core's tracks).
 	InSpaceRecording(ctx context.Context, rawID string) bool
-	PutSpaceRecordingRoute(w http.ResponseWriter, r *http.Request, u kb.RecordingUpload)
+	PutSpaceRecordingRoute(w http.ResponseWriter, r *http.Request, u recordingwire.RecordingUpload, clean recordingwire.UploadCleaner)
 	DeleteSpaceRecording(w http.ResponseWriter, r *http.Request, id string) bool
-	SpaceRecordingStates(ctx context.Context) (kept []kb.RecordingState, deleted []string)
+	SpaceRecordingStates(ctx context.Context) (kept []recordingwire.RecordingState, deleted []string)
 
 	// Requests.
 	DecodeLargeBody(w http.ResponseWriter, r *http.Request, v any, limit int64) error
@@ -149,6 +151,7 @@ func (s *Recordings) kbGet(ctx context.Context) (*kb.Engine, error) { return s.h
 func (s *Recordings) kbWake()                                       { s.h.KBWake() }
 func (s *Recordings) kbReadOnly(ctx context.Context) bool           { return s.h.KBReadOnly(ctx) }
 func (s *Recordings) kbConnected() bool                             { return s.h.KBConnected() }
+func (s *Recordings) speakerTurnsImport() bool                      { return s.h.SpeakerTurnsImport() }
 
 // settingStore is the manager's settings rows.
 type settingStore interface {
@@ -201,9 +204,8 @@ func (s *Recordings) beginAssistantStart(machine string) func() {
 func (s *Recordings) titleFixed(machine, id string, started time.Time, kind, topic string) {
 	s.h.TitleFixed(machine, id, started, kind, topic)
 }
-func (s *Recordings) canonical(machine string) string   { return s.h.CanonicalMachine(machine) }
-func (s *Recordings) sameMachine(a, b string) bool      { return s.h.SameMachine(a, b) }
-func (s *Recordings) isWorkMachine(machine string) bool { return s.h.IsWorkMachine(machine) }
+func (s *Recordings) canonical(machine string) string { return s.h.CanonicalMachine(machine) }
+func (s *Recordings) sameMachine(a, b string) bool    { return s.h.SameMachine(a, b) }
 func (s *Recordings) attendeeMachine(ctx context.Context, machine string) (ours, online bool) {
 	return s.h.AttendeeMachine(ctx, machine)
 }
@@ -276,10 +278,10 @@ func (s *Recordings) transcriptionReadyAwait() bool { return s.h.TranscriptionRe
 func (s *Recordings) inSpaceRecording(ctx context.Context, rawID string) bool {
 	return s.h.InSpaceRecording(ctx, rawID)
 }
-func (s *Recordings) putSpaceRecordingRoute(w http.ResponseWriter, r *http.Request, u kb.RecordingUpload) {
-	s.h.PutSpaceRecordingRoute(w, r, u)
+func (s *Recordings) putSpaceRecordingRoute(w http.ResponseWriter, r *http.Request, u recordingwire.RecordingUpload) {
+	s.h.PutSpaceRecordingRoute(w, r, u, writers.CleanUpload)
 }
-func (s *Recordings) spaceRecordingStates(ctx context.Context) (kept []kb.RecordingState, deleted []string) {
+func (s *Recordings) spaceRecordingStates(ctx context.Context) (kept []recordingwire.RecordingState, deleted []string) {
 	return s.h.SpaceRecordingStates(ctx)
 }
 

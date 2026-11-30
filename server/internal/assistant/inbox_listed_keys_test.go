@@ -21,6 +21,8 @@ var listedDrops = map[string]string{
 	// The item's bookkeeping, persisted, not listed (inbox.go: InboxItem).
 	"context":                 "the conversation as text, for triage and Hand to AI; GET /api/v1/inbox/{id} returns it",
 	"last":                    "bookkeeping: the newest message position or mail uid",
+	"external_asked":          "bookkeeping: the source receipt that owns the to-do confirmation",
+	"external_route_of":       "bookkeeping: the source version reserved for scoped routing",
 	"triaged_at":              "bookkeeping: Last when it was triaged",
 	"body_of":                 "bookkeeping: Last when a mail's full text was read",
 	"judged_at":               "bookkeeping: Last when model 2 looked at it",
@@ -67,6 +69,7 @@ var listedDrops = map[string]string{
 	"suggestion_attempts[].content_version": "the attempt's item content version snapshot",
 	"suggestion_attempts[].policy_revision": "the attempt's reply-policy revision snapshot",
 	"suggestion_attempts[].reviewed":        "the attempt's independent-review authorization snapshot",
+	"suggestion_attempts[].mentions_set":    "the attempt's send binding: its mentions were fixed at the send, not recomputed",
 	// The processing conversation's bookkeeping (inbox_agent.go: InboxAgent).
 	"agent.pending":                "notes waiting to be told to the processing conversation",
 	"agent.wake":                   "whether those notes start a turn",

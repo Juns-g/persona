@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nwverse/persona/server/internal/db"
 	"github.com/nwverse/persona/server/internal/i18n"
 	"github.com/nwverse/persona/server/internal/prompts"
 	"github.com/nwverse/persona/server/internal/proto"
@@ -87,7 +88,10 @@ func (s *Service) quietNotify(ctx context.Context, t Todo, machine, state, ask, 
 			}
 		}
 		b.wg.Add(1)
-		b.timers[id] = time.AfterFunc(quietNoticeDelay, func() { s.runQuietNoticeTimer(id) })
+		b.timers[id] = time.AfterFunc(quietNoticeDelay, func() {
+			defer b.wg.Done()
+			s.runQuietNoticeTimer(id)
+		})
 	}
 	b.mu.Unlock()
 }
@@ -106,7 +110,6 @@ func appendOnce(list []string, s string) []string {
 
 func (s *Service) runQuietNoticeTimer(id string) {
 	b := &s.quiet
-	defer b.wg.Done()
 	b.mu.Lock()
 	stopped := b.stopped
 	b.mu.Unlock()
@@ -248,7 +251,10 @@ func (s *Service) queueNotice(id string, n *quietNotice, to string, msg relayMsg
 	}
 	delay := quietNoticeDelay
 	b.wg.Add(1)
-	b.timers[id] = time.AfterFunc(delay, func() { s.runQuietNoticeTimer(id) })
+	b.timers[id] = time.AfterFunc(delay, func() {
+		defer b.wg.Done()
+		s.runQuietNoticeTimer(id)
+	})
 	b.mu.Unlock()
 	s.logf("task %s: quiet notice: the relay queue can't be read; trying again in %s", id, delay)
 	return false
@@ -275,7 +281,7 @@ func (s *Service) replaceQueuedNotice(to string, msg relayMsg) bool {
 		// The first one may be going in right now (drainRelays takes it off once delivered): leave it.
 		if q[i].Tool == noticeTool && q[i].State != "" && q[i].From == msg.From && (i > 0 || !b.draining[to]) {
 			q[i] = msg.replacing(q[i], time.Now()) // it waited since then (relay_presence.go)
-			s.saveRelayLocked()
+			s.saveRelayBestEffortLocked()
 			return true
 		}
 	}
@@ -322,7 +328,7 @@ func (s *Service) dropQueuedNeeds(todoID string) bool {
 		}
 	}
 	if changed {
-		s.saveRelayLocked()
+		s.saveRelayBestEffortLocked()
 	}
 	return removed || changed
 }
@@ -331,7 +337,7 @@ func (s *Service) dropQueuedNeeds(todoID string) bool {
 // stays its origin; a calling lead or live assistant side conversation supervises its own work, otherwise main does.
 // Quiet controls notification behavior, never whether the work is tracked. The supervisor also gets a card when it differs
 // from the origin.
-func (s *Service) prepareAgentTask(ctx context.Context, conversation string, m Device, cwd, prompt string, tab any) (Todo, string, bool) {
+func (s *Service) prepareAgentTask(ctx context.Context, conversation string, m Device, cwd, prompt string, tab any, origin briefRecord, distinct []TaskDistinctFrom) (Todo, string, bool) {
 	supervisor := s.settings(ctx).Main
 	source := ""
 	if s.isLeader(ctx, conversation) || s.liveSideSupervisor(ctx, conversation) {
@@ -356,7 +362,15 @@ func (s *Service) prepareAgentTask(ctx context.Context, conversation string, m D
 			return Todo{}, "", false
 		}
 	}
-	s.briefFor(ctx, s.callerOrigin(ctx, conversation), todo, nil, 0)
+	if len(distinct) == 0 {
+		s.briefFor(ctx, origin, todo, nil, 0)
+	} else {
+		origin.DistinctFrom, origin.Goal = distinct, todo.Title
+		if _, err := s.putTaskBrief(ctx, origin, todo.ID); err != nil {
+			s.dropAdoption(ctx, todo.ID, err)
+			return Todo{}, "", false
+		}
+	}
 	if _, err := s.appendFeed(ctx, conversation, feedTask, todo.ID, nil); err != nil {
 		s.logf("task %s: feed: %v", todo.ID, err)
 	}
@@ -374,11 +388,11 @@ func (s *Service) prepareAgentTask(ctx context.Context, conversation string, m D
 }
 
 // linkPreparedAgentTask attaches the node's answered session and its actual agent kind to the task made before its start.
-func (s *Service) linkPreparedAgentTask(ctx context.Context, todo Todo, m Device, cwd, sid, agent string) error {
+func (s *Service) linkPreparedAgentTask(ctx context.Context, todo Todo, m Device, cwd, sid, agent string, runs ...*db.TodoRun) error {
 	if sid == "" {
 		return fmt.Errorf("empty session id")
 	}
-	if err := s.linkTodoAgent(ctx, todo.ID, m.ID, sid, todo.Title, cwd, agent); err != nil {
+	if err := s.linkTodoAgent(ctx, todo.ID, m.ID, sid, todo.Title, cwd, agent, runs...); err != nil {
 		s.logf("agent_start %s: link %s: %v", short(sid), todo.ID, err)
 		return err
 	}

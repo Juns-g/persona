@@ -84,8 +84,6 @@ internal/assistant/todo/mergetrain app-exported-record 4
 internal/assistant/todo/mergetrain app-named-primitive 3
 internal/assistant/todo/projection app-exported-record 12
 internal/assistant/todo/projection app-named-primitive 1
-internal/assistant/todo/stagegate app-exported-record 4
-internal/assistant/todo/stagegate app-named-primitive 3
 internal/assistant/todo/timeline core-any 2
 internal/assistant/todo/timeline core-collection 3
 internal/assistant/todo/timeline core-constructor 2
@@ -133,7 +131,7 @@ internal/conversationlog core-primitive-signature 17
 internal/conversationlog core-tag 2
 internal/conversationlog core-test-package 2
 internal/conversationlog core-zero-doc 3
-internal/conversationlog out-literal 16
+internal/conversationlog out-literal 15
 internal/db app-lifecycle-write 6
 internal/db app-named-primitive 3
 internal/devices app-exported-record 22
@@ -162,7 +160,7 @@ internal/hubedge app-exported-record 4
 internal/i18n app-exported-record 1
 internal/i18n app-named-primitive 2
 internal/imageorient app-exported-record 1
-internal/kb app-exported-record 51
+internal/kb app-exported-record 49
 internal/kb app-exported-record Milestone #13784 #13891 #13914 #14029 #14104 #14362 #14934
 internal/kb app-exported-record MilestoneEdit #13784 #13891 #13914 #14029 #14104 #14362 #14934
 internal/kb app-exported-record ProjectRef #13784 #13891 #13914 #14029 #14104 #14362 #14934

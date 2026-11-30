@@ -3,6 +3,7 @@ package assistant
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -642,9 +643,6 @@ func (s *Service) startInboxAgentAuthorized(ctx context.Context, cfg InboxAgentC
 	if _, ok := s.device(ctx, machine); !ok || machine == "" {
 		return "", "", errNoInboxMachine
 	}
-	if s.isWorkMachine(machine) {
-		return "", "", errWorkAssistant
-	}
 	// Device/KB preparation may block. Reauthorize the live row after it and before Start creates an outward session:
 	// content, processing turn and policy revision must still be exactly those used to build the prompt.
 	freshCfg, configErr := s.inboxConfigFresh(ctx)
@@ -684,7 +682,7 @@ func (s *Service) startInboxAgentAuthorized(ctx context.Context, cfg InboxAgentC
 // launcher missing, or a node that must be updated first. Anything else (a timeout, a dropped RPC, an offline or
 // waking machine, an unknown error) leaves the result unknown and is retried.
 func definiteStartError(err error) bool {
-	if errors.Is(err, errNoInboxMachine) || errors.Is(err, ErrNoDevice) || errors.Is(err, errWorkAssistant) {
+	if errors.Is(err, errNoInboxMachine) || errors.Is(err, ErrNoDevice) {
 		return true
 	}
 	var re *rpc.Error
@@ -769,8 +767,6 @@ func (s *Service) sweepInboxAgents(ctx context.Context, cfg InboxAgentConfig, no
 		reason := ""
 		returnToWaiting := false
 		switch {
-		case s.isWorkMachine(a.MachineID):
-			reason = i18n.T(s.lang(ctx), "assistant-start.work_machine")
 		case state == HandlingAgent:
 			if link != nil {
 				sess, found, reachable := s.inboxAgentSession(ctx, link.MachineID, link.SessionID)
@@ -924,37 +920,58 @@ func messageCardOf(it *InboxItem) *MessageCard {
 		Text: clip(strings.TrimSpace(it.Preview), 400), Draft: it.Agent.Draft, MessageVersion: it.Last}
 }
 
-// inboxRepliedAt is when those of the inbox items ids the user replied to were replied to (the message cards say
-// sent by it).
-func (s *Service) inboxRepliedAt(ctx context.Context, ids []string) map[string]time.Time {
-	b := &s.inbox
-	out := map[string]time.Time{}
-	if s.inboxReady(ctx) != nil {
-		return out
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for _, id := range ids {
-		if it := b.items[id]; it != nil && it.DoneBy == "replied" && it.DoneAt != nil {
-			out[id] = *it.DoneAt
-		}
-	}
-	return out
+// inboxSentAt finds completed replies Persona recorded as sent. The filing reason alone also covers replies made in the source.
+func (s *Service) inboxSentAt(ctx context.Context, ids []string) map[string]time.Time {
+	return s.inboxCardDoneAt(ctx, ids, true)
 }
 
-// inboxFiledAt is when those of the inbox items ids that were filed were filed. An unfinished merged member has no
-// filing time of its own, although open is false for it.
+// inboxFiledAt finds each item's own filing time. An unfinished merged member has none, even when it is not open.
 func (s *Service) inboxFiledAt(ctx context.Context, ids []string) map[string]time.Time {
+	return s.inboxCardDoneAt(ctx, ids, false)
+}
+
+// inboxCardDoneAt keeps closed drafts filed for as long as their history is stored, including after memory eviction.
+func (s *Service) inboxCardDoneAt(ctx context.Context, ids []string, sentOnly bool) map[string]time.Time {
 	b := &s.inbox
-	out := map[string]time.Time{}
+	out := make(map[string]time.Time, len(ids))
 	if s.inboxReady(ctx) != nil {
 		return out
 	}
+	record := func(it *InboxItem) {
+		if it.DoneAt != nil && (!sentOnly || it.DoneBy == "replied" && it.hasChainEventAt(ChainSent, *it.DoneAt)) {
+			out[it.ID] = *it.DoneAt
+		}
+	}
+	var missing []string
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	for _, id := range ids {
-		if it := b.items[id]; it != nil && it.DoneAt != nil {
-			out[id] = *it.DoneAt
+		if it := b.items[id]; it != nil {
+			record(it)
+		} else {
+			missing = append(missing, id)
+		}
+	}
+	b.mu.Unlock()
+
+	if st := s.inboxDB(); len(missing) > 0 && st != nil {
+		rows, err := st.DoneInboxItemsByID(ctx, missing)
+		if err != nil {
+			s.logf("inbox: read card history: %v", err)
+			return out
+		}
+		for _, raw := range rows {
+			var it InboxItem
+			if json.Unmarshal(raw, &it) != nil || it.ID == "" {
+				continue
+			}
+			b.mu.Lock()
+			// A reopen or a new message may have brought the item back during the query.
+			if live := b.items[it.ID]; live != nil {
+				record(live)
+			} else {
+				record(&it)
+			}
+			b.mu.Unlock()
 		}
 	}
 	return out

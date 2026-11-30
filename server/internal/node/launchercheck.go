@@ -40,8 +40,17 @@ func (n *Node) launcherCheck(ctx context.Context, name string, models ...string)
 }
 
 // launcherCheckWith is launcherCheck with what launchers.check asked for: with assistantTurn, a claude launcher's
-// check runs as the assistant runs a turn of conversation (launchercheck_assistant.go).
+// check runs as the assistant runs a turn of conversation (launchercheck_assistant.go). A check that ended normally
+// with the CLI's error line as its answer (agy with its quota used up, from the shell or from its runtime) fails with
+// that line (#18444): "an answer came back" is not "the launcher works".
 func (n *Node) launcherCheckWith(ctx context.Context, name string, o launcherCheckOpts) proto.LauncherCheck {
+	res := n.launcherCheckRun(ctx, name, o)
+	res.FailOnCLIError()
+	return res
+}
+
+// launcherCheckRun runs the check and reads what the CLI or its runtime said.
+func (n *Node) launcherCheckRun(ctx context.Context, name string, o launcherCheckOpts) proto.LauncherCheck {
 	if proto.IsExternalLauncher(name) {
 		return proto.LauncherCheck{Agent: "claude", Error: externalRefusal(ctx, "adapter_probe_unsupported").Error()}
 	}
@@ -77,7 +86,13 @@ func (n *Node) launcherCheckWith(ctx context.Context, name string, o launcherChe
 	}
 	// A runtime's launcher, as a start in ctx's host runs it: where that host's engine runs only its own launchers, its
 	// provider of the name, whatever launcher of the shell's or of Persona's has it too (#8140).
-	if h := n.runtimeOfIn(ctx, name); h != nil {
+	h := n.runtimeOfIn(ctx, name)
+	if h == nil && !n.usesAgyPane(ctx, name, "") {
+		if m, ok := n.managedLauncher(name); ok && m.AgentType() == agyAgent {
+			h = n.runtimes.launcherRuntime(agyAgent)
+		}
+	}
+	if h != nil {
 		if result, handled := n.runtimeLauncherCheck(ctx, h, name, dir, prompt, model); handled {
 			return result
 		}

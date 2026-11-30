@@ -129,7 +129,8 @@ func TestWebShellServingSecurityAndEscapeHatch(t *testing.T) {
 		t.Fatalf("missing custom asset should 404, got %d", w.Code)
 	}
 
-	// 4. Disabling/uninstalling the extension falls back seamlessly to builtin even with the cookie still present.
+	// 4. Disabling/uninstalling the extension falls back seamlessly to builtin even with the cookie still present,
+	// including Service-Worker: script fetches so stale cookies do not unregister the built-in worker.
 	customEnabled = false
 	reqDisabled := httptest.NewRequest("GET", "/", nil)
 	reqDisabled.AddCookie(shellCookie)
@@ -137,6 +138,14 @@ func TestWebShellServingSecurityAndEscapeHatch(t *testing.T) {
 	h.ServeHTTP(w, reqDisabled)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "BUILTIN") {
 		t.Fatalf("disabled shell should fallback to builtin: %d %q", w.Code, w.Body.String())
+	}
+	reqStaleSW := httptest.NewRequest("GET", "/sw.js", nil)
+	reqStaleSW.AddCookie(shellCookie)
+	reqStaleSW.Header.Set("Service-Worker", "script")
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, reqStaleSW)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "addEventListener") {
+		t.Fatalf("stale custom shell cookie must not 404 built-in SW on fallback: %d %q", w.Code, w.Body.String())
 	}
 
 	// 5. ?shell=builtin clears cookie, sends Clear-Site-Data: "cache", and redirects strictly same-origin.
@@ -249,5 +258,24 @@ func TestWebShellMultiManagerPrecedenceAndDedup(t *testing.T) {
 	})
 	if !ok || !strings.Contains(string(shell.fs["index.html"].Data), "ALPHA_FALLBACK") {
 		t.Fatalf("expected offline default manager to fall through to online m-alpha, got ok=%v", ok)
+	}
+
+	// 4. Merged extReport deduplicates by (extension, shell id), not extension alone: distinct shell IDs reported for the
+	// same extension on different managers are both preserved.
+	h.keepExtReport("m-alpha", &extwire.Report{
+		WebShells: []extwire.WebShellRef{
+			{Extension: "shared-ext", Version: "1.0.0", Item: []byte(`{"id":"main","name":"Alpha Main","dir":"web"}`), Digest: "d-alpha"},
+			{Extension: "shared-ext", Version: "1.0.0", Item: []byte(`{"id":"compact","name":"Alpha Compact","dir":"compact"}`), Digest: "d-compact"},
+		},
+	})
+	merged := h.extReport()
+	var ids []string
+	for _, ws := range merged.WebShells {
+		if ws.Extension == "shared-ext" {
+			ids = append(ids, webShellRefID(ws))
+		}
+	}
+	if len(ids) != 2 {
+		t.Fatalf("expected both distinct shells of shared-ext in merged report, got %v", ids)
 	}
 }

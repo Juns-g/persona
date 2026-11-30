@@ -60,7 +60,8 @@ func newAssistantNode(t *testing.T, h *Hub) *assistantNode {
 			return map[string]any{"cwd": "/home/me/.persona/assistant"}, nil
 		case "node.configure":
 			n.kept = nil
-			for _, k := range p["keep_sessions"].([]any) {
+			keep, _ := p["keep_sessions"].([]any)
+			for _, k := range keep {
 				n.kept = append(n.kept, k.(string))
 			}
 			return map[string]any{}, nil
@@ -118,7 +119,8 @@ func newAssistantNode(t *testing.T, h *Hub) *assistantNode {
 			} else if p["resume_only"] == true && !n.known[id] {
 				return nil, fmt.Errorf("conversation %s is gone", id)
 			}
-			if !n.omitSentItems && p["hold_pushes"] == true {
+			source, _ := p["message_source"].(map[string]any)
+			if !n.omitSentItems && source["kind"] == proto.SourceSupervision {
 				if text, _ := p["text"].(string); text != "" {
 					if n.sentItems == nil {
 						n.sentItems = map[string][]proto.Item{}

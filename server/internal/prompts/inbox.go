@@ -27,6 +27,11 @@ func RenderLarkCLIInboxContext(c LarkCLIInboxContext) string {
 	return render("inbox/larkcli_context", c)
 }
 
+// RenderOwnerPromise asks whether the owner's observed reply implies future work.
+func RenderOwnerPromise(language string) string {
+	return render("inbox/owner_promise", struct{ Language string }{language})
+}
+
 // InboxTriage is the system prompt that sorts an item into "Needs You" / "FYI" / "Noise" (inbox/triage).
 type InboxTriage struct {
 	Owner string // "" is the Chinese "you"
@@ -411,4 +416,21 @@ func RenderInboxReplyPolicyInput(in InboxReplyPolicyInput) string {
 		return render("inbox/reply_policy_legacy_input", in)
 	}
 	return render("inbox/reply_policy_input", in)
+}
+
+// RenderExternalInboxTriage gives the small-task model its routing response schema.
+func RenderExternalInboxTriage(language string) string {
+	return render("inbox/external_routing", struct{ Language string }{language})
+}
+
+// ExternalInboxUpdate is one source update routed to its existing owner.
+type ExternalInboxUpdate struct {
+	Language string
+	Event    string
+	Summary  string
+	URL      string
+}
+
+func RenderExternalInboxUpdate(in ExternalInboxUpdate) string {
+	return render("inbox/external_update", in)
 }

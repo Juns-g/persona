@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nwverse/persona/server/internal/assistantwire"
 	"github.com/nwverse/persona/server/internal/compat"
 	"github.com/nwverse/persona/server/internal/identity"
 	"github.com/nwverse/persona/server/internal/lazyre"
@@ -54,7 +55,7 @@ func (n *Node) assistantCompact(ctx context.Context, id string, onlyRunning bool
 		p.mu.Unlock()
 		switch {
 		case compacting:
-			return refusal("compacting", "正在压缩", nil)
+			return refusal(assistantwire.CodeConversationCompacting, "正在压缩", nil)
 		case busy:
 			return refusal("busy", "正在回答，等这一轮结束再压缩", nil)
 		}
@@ -107,7 +108,7 @@ func (n *Node) assistantCompact(ctx context.Context, id string, onlyRunning bool
 			execution.Model, execution.Effort = current.Model, current.Effort
 			execution.UseEffort, execution.Fingerprint = current.UseEffort, current.Fingerprint
 			execution.Runtime, execution.IsMain, execution.External = current.Runtime, current.IsMain, current.External
-			execution.MainCompactWindow = n.mainWindowOn(launcher, current.IsMain, current.MainCompactWindow)
+			execution.MainCompactWindow = n.mainWindowOn(launcher, current.MainCompactWindow)
 			if err := n.checkExternalAssistant(ctx, id, launcher, execution, false); err != nil {
 				return err
 			}
@@ -173,7 +174,7 @@ func (n *Node) compactAssistantProc(ctx context.Context, p *assistantProc, start
 	p.mu.Unlock()
 	n.setCompaction(id, &proto.Compaction{State: proto.CompactionRunning, StartedAt: startedAt})
 	var err error
-	if p.agent == "codex" {
+	if p.cx != nil {
 		err = p.cx.compact(ctx)
 	} else {
 		line, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": n.assistantCompactCommand(id)}})

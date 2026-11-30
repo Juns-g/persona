@@ -63,10 +63,7 @@ func webWithShells(builtin http.Handler, lookup func(ctx context.Context, ext, i
 		q := r.URL.Query()
 		hasShellQuery := q.Has(webShellQuery)
 
-		// A custom Web Shell may never register a Hub-origin Service Worker (which could intercept future navigations and
-		// break the ?shell=builtin escape hatch). Returning 404 to Service-Worker: script fetches also instructs browsers
-		// to unregister any previously installed built-in SW on update checks while a custom shell is active.
-		if isSW && (hasShellQuery || hasCustomWebShellCookie(r)) {
+		if isSW && hasShellQuery {
 			w.Header().Set("Cache-Control", "no-store")
 			http.NotFound(w, r)
 			return
@@ -95,7 +92,8 @@ func webWithShells(builtin http.Handler, lookup func(ctx context.Context, ext, i
 			return
 		}
 
-		// No active cookie or unknown/disabled shell falls back seamlessly to the built-in Web UI.
+		// No active cookie or unknown/disabled shell falls back seamlessly to the built-in Web UI
+		// (including Service-Worker: script fetches so stale cookies do not unregister the built-in worker).
 		var chosen *cachedWebShell
 		if lookup != nil {
 			if ext, id, ok := readWebShellCookie(r); ok {
@@ -106,6 +104,14 @@ func webWithShells(builtin http.Handler, lookup func(ctx context.Context, ext, i
 		}
 		if chosen == nil {
 			builtin.ServeHTTP(w, r)
+			return
+		}
+		// A custom Web Shell may never register a Hub-origin Service Worker (which could intercept future navigations and
+		// break the ?shell=builtin escape hatch). Returning 404 to Service-Worker: script fetches also instructs browsers
+		// to unregister any previously installed built-in SW on update checks while a custom shell is actually served.
+		if isSW {
+			w.Header().Set("Cache-Control", "no-store")
+			http.NotFound(w, r)
 			return
 		}
 		serveWebShell(w, r, chosen, builtin)
@@ -123,11 +129,6 @@ func readWebShellCookie(r *http.Request) (ext, id string, ok bool) {
 		raw = unescaped
 	}
 	return extension.ParseWebShellKey(raw)
-}
-
-func hasCustomWebShellCookie(r *http.Request) bool {
-	_, _, ok := readWebShellCookie(r)
-	return ok
 }
 
 func webShellCookiePath(r *http.Request) string {

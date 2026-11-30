@@ -16,6 +16,9 @@ type Launcher struct {
 	// RuntimeFallback is node-local discovery provenance: an ordinary CLI command yields to a connected runtime
 	// offering the same launcher. Explicit shell definitions never do. This flag is not part of the wire protocol.
 	RuntimeFallback bool `json:"-"`
+	// ConfigDir is the launcher's literal CLAUDE_CONFIG_DIR (when known), kept node-local for matching terminal
+	// sessions whose ANTHROPIC_BASE_URL is empty or ambiguous. Not part of the wire protocol.
+	ConfigDir string `json:"-"`
 	// Agent is what it starts when not Claude Code: "codex" (plain codex, or an alias running it; docs/integrations/codex.md
 	// "Starting from the phone").
 	Agent string `json:"agent,omitempty"`
@@ -105,6 +108,18 @@ type LauncherCheck struct {
 	AssistantTurn bool `json:"assistant_turn,omitempty"`
 }
 
+// FailOnCLIError turns a passing check whose whole answer is the CLI's error line (CLIErrorKind: a used-up quota, a
+// signed-out account, the service's own error) into the failure it is: the line becomes Error, and nothing answered
+// (#18444). The test used to say such a launcher works while every request on it failed.
+func (c *LauncherCheck) FailOnCLIError() {
+	if !c.OK {
+		return
+	}
+	if kind, _ := CLIErrorKind(c.Answer); kind != "" {
+		c.OK, c.Error, c.Answer = false, strings.TrimSpace(c.Answer), ""
+	}
+}
+
 // ClaudeAuthStatus is what a node's claude.auth_status found: `claude auth status --json` run as the launcher runs
 // claude (docs/assistant/onboarding.md 4.3). It spends no tokens. Only these fields leave the machine: never the account's
 // email or organization, never a key (KeySource names where a key came from, e.g. ANTHROPIC_API_KEY).
@@ -151,6 +166,8 @@ type LauncherModels struct {
 	Locked string `json:"locked,omitempty"`
 	// SupportsStartModel: the node verified a new native omp session can take a model in this host.
 	SupportsStartModel bool `json:"supports_start_model,omitempty"`
+	// SupportsStartServiceTier means this launcher and host accept a native Codex tier on session.start.
+	SupportsStartServiceTier bool `json:"supports_start_service_tier,omitempty"`
 }
 
 // ModelPrice is the catalog's reference price in USD per one million tokens. It is display metadata, not a gateway quote.
@@ -190,6 +207,11 @@ type AgentModel struct {
 	// context window on this launcher (Claude Code's tier aliases on a gateway whose tiers name one model, #10365,
 	// assistant/models_launchers_fold.go). Each still picks this row: a saved pick of one keeps working.
 	Aliases []string `json:"aliases,omitempty"`
+	// EffortModels: the upstream takes this model's effort as a model id suffix, and the manager folded those ids into
+	// this one row (docs/assistant/model-config.md "One row per model"): the id each effort runs as, by effort. They
+	// are in Aliases too. A pick is this row's id and an effort; the hub sends the suffixed id (the effort is not passed
+	// on its own), and a running session that names one of them runs this row at that effort.
+	EffortModels map[string]string `json:"effort_models,omitempty"`
 }
 
 type LauncherEnv struct {
@@ -248,8 +270,8 @@ type ManagedLauncher struct {
 	// TimeoutMS: API_TIMEOUT_MS; 0 is 3000000 for a gateway (BaseURL set), Claude Code's own default otherwise.
 	TimeoutMS int `json:"timeout_ms,omitempty"`
 	// CompactWindow: CLAUDE_CODE_AUTO_COMPACT_WINDOW; 0 is the default model's context window (none when unknown).
-	// Assistant conversations follow it like agents do (#3066); the main one is held to assistant.main_compact_window
-	// when that is smaller (#7314).
+	// Assistant conversations follow it like agents do (#3066); the main one and the leader conversations are held to
+	// assistant.main_compact_window when that is smaller (#7314, #15318).
 	CompactWindow int `json:"compact_window,omitempty"`
 	// MaxContext: CLAUDE_CODE_MAX_CONTEXT_TOKENS; 0 is the default model's context window when it is over 200K.
 	MaxContext int `json:"max_context,omitempty"`
@@ -268,6 +290,14 @@ type ManagedLauncher struct {
 	Withheld bool `json:"withheld,omitempty"`
 	// Rev changes whenever the provider is saved: a node drops what it pulled of an older one.
 	Rev string `json:"rev,omitempty"`
+	// ProcRev (launchers.catalog only) changes when what a running process was started with does: everything Rev
+	// follows but the model list (docs/assistant/execution-spec.md, "Switch levels"). A node keys its processes by it,
+	// so a change of the models alone restarts none; "" (an older hub) keys them by the whole entry, as before.
+	ProcRev string `json:"proc_rev,omitempty"`
+	// Channel is the managed channel this launcher is a read-only alias of (docs/assistant/execution-spec.md): its key,
+	// Base URL, headers, proxy and scope are the channel's, shared by every runtime the channel runs. "" is a launcher
+	// of its own, as before channels.
+	Channel string `json:"channel,omitempty"`
 }
 
 // The values of ManagedLauncher.Delivery and OwnService.
@@ -520,8 +550,7 @@ func trimBasePathSuffix(base, suffix string) string {
 // Antigravity CLI. The node starts them with the two ignored rather than refusing the start (node/control.go, #8151).
 var WorkAgentTypes = []string{"pi", "cursor", "agy"}
 
-// NoModeAgentTypes are the other agents the node starts in a terminal, traex and Oh My Pi: it refuses a start of one
-// that names a permission mode or effort (node/control.go).
+// NoModeAgentTypes are the other terminal agents whose starts refuse Persona permission modes, TRAE CLI and Oh My Pi.
 var NoModeAgentTypes = []string{"traex", "omp"}
 
 // IsWorkAgentType: agent is one of WorkAgentTypes.

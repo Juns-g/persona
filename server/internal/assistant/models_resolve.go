@@ -24,6 +24,10 @@ func (s *Service) modelBaseline(ctx context.Context, p ModelPurpose) (ModelBindi
 			return b, p.Parent, err
 		}
 		b, err := s.resolveModel(ctx, p.Parent)
+		if err == nil && p.launch() == "headless" && s.desktopAppProvider(ctx, b.Provider) {
+			// The Inbox AI twin and Lark /agent run headless, which Agents' desktop app cannot (models_desktop.go).
+			return ModelBinding{Provider: launcherProvider("claude"), ConfigDir: b.ConfigDir}, mc(l, "source_desktop_fallback"), nil
+		}
 		return b, p.Parent, err
 	}
 	if p.ID == "agent.delegate" { // "Sorting"'s connection, with a stronger model on it (delegateModel)
@@ -126,6 +130,8 @@ func inheritedLabel(l i18n.Lang, p ModelPurpose, base ModelBinding, from string,
 		return mc(l, "source_delegate_connection", i18n.Args{"provider": name}) // the model is the user's pick, or the connection's own
 	case p.ID == "agent.delegate" || p.ID == purposeTranslate:
 		return mc(l, "source_delegate_default", i18n.Args{"provider": name, "model": model})
+	case p.Parent != "" && from != p.Parent: // a use that cannot follow its category's provider (models_desktop.go)
+		return from
 	case ownModelRecord(p.ID), isExtensionPurpose(p.ID):
 		return purposeName(l, p.Parent)
 	case from == mc(l, modelAutoSource):
@@ -345,7 +351,7 @@ func (s *Service) apiConfig(ctx context.Context, b ModelBinding) (ai.Config, err
 					return c, err
 				}
 				c.Model, b.Model = model, ""
-				key, err := s.openLauncherKey(ctx, l.KeySealed, l.Name, "")
+				key, err := s.openManagedKey(ctx, l, l.KeySealed, "")
 				if err != nil {
 					return c, err
 				}
@@ -446,6 +452,16 @@ func (s *Service) modelFingerprint(ctx context.Context, id string) (string, erro
 
 // modelBindingFingerprint changes when what the binding runs on does (the provider's settings, the key sealed anew).
 func (s *Service) modelBindingFingerprint(ctx context.Context, b ModelBinding) string {
+	return s.bindingFingerprint(ctx, b, false)
+}
+
+// processBindingFingerprint is modelBindingFingerprint for a running process (finishModel): a launcher is hashed by its
+// procRev, so a change of its models alone restarts nothing.
+func (s *Service) processBindingFingerprint(ctx context.Context, b ModelBinding) string {
+	return s.bindingFingerprint(ctx, b, true)
+}
+
+func (s *Service) bindingFingerprint(ctx context.Context, b ModelBinding, process bool) string {
 	b.ConfigDir = ""      // where new conversations start, not what this binding runs on (#4633)
 	b.PermissionMode = "" // applies to new starts/conversations, does not restart running ones
 	raw, _ := json.Marshal(b)
@@ -457,6 +473,9 @@ func (s *Service) modelBindingFingerprint(ctx context.Context, b ModelBinding) s
 		for _, l := range s.storedLaunchers(ctx) {
 			if l.Name == name {
 				v, _ := json.Marshal(l)
+				if process {
+					v = []byte(l.procRev(l.KeySealed))
+				}
 				raw = append(raw, v...)
 				break
 			}
