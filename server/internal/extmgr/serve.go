@@ -937,12 +937,11 @@ func (h *Manager) extensionWebShells() []extwire.WebShellRef {
 				h.logf("web_shell %s of %s left out: %v", ws.ID, p.Record.ID, err)
 				continue
 			}
-			item, _ := json.Marshal(ws)
 			out = append(out, extwire.WebShellRef{
 				Extension:     p.Record.ID,
 				ExtensionName: p.Full.Name,
 				Version:       p.Record.Version,
-				Item:          item,
+				Item:          ws,
 				Digest:        extension.WebShellDigest(files),
 			})
 		}
@@ -959,7 +958,7 @@ func (h *Manager) extensionWebShellBundle(extID, shellID string) (extwire.WebShe
 			return
 		}
 		for _, ws := range p.Manifest.WebShells() {
-			if ws.ID != shellID {
+			if string(ws.ID) != shellID {
 				continue
 			}
 			files, err := extension.ReadWebShellFiles(ws, p.Dir)
@@ -967,12 +966,11 @@ func (h *Manager) extensionWebShellBundle(extID, shellID string) (extwire.WebShe
 				h.logf("web_shell %s of %s left out: %v", ws.ID, p.Record.ID, err)
 				return
 			}
-			item, _ := json.Marshal(ws)
 			found = extwire.WebShellBundle{
 				Extension:     p.Record.ID,
 				ExtensionName: p.Full.Name,
 				Version:       p.Record.Version,
-				Item:          item,
+				Item:          ws,
 				Digest:        extension.WebShellDigest(files),
 				Files:         files,
 			}

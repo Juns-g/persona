@@ -28,7 +28,7 @@ func TestWebShellServingSecurityAndEscapeHatch(t *testing.T) {
 		Extension:     "focus-ui",
 		ExtensionName: "Focus UI",
 		Version:       "1.0.0",
-		Item:          []byte(`{"id":"focus-4layer","name":"Focus Workspace","dir":"web"}`),
+		Item:          extension.WebShellItem{ID: "focus-4layer", Name: "Focus Workspace", Dir: "web"},
 		Files: map[string][]byte{
 			"index.html":    []byte(`<html><base href="/" />CUSTOM_FOCUS</html>`),
 			"assets/app.js": []byte(`window.__focus=1;`),
@@ -196,13 +196,13 @@ func TestWebShellMultiManagerPrecedenceAndDedup(t *testing.T) {
 
 	h.keepExtReport("m-alpha", &extwire.Report{
 		WebShells: []extwire.WebShellRef{
-			{Extension: "shared-ext", Version: "1.0.0", Item: []byte(`{"id":"main","name":"Alpha Main","dir":"web"}`), Digest: "d-alpha"},
-			{Extension: "alpha-only", Version: "1.0.0", Item: []byte(`{"id":"solo","name":"Alpha Solo","dir":"web"}`), Digest: "d-solo"},
+			{Extension: "shared-ext", Version: "1.0.0", Item: extension.WebShellItem{ID: "main", Name: "Alpha Main", Dir: "web"}, Digest: "d-alpha"},
+			{Extension: "alpha-only", Version: "1.0.0", Item: extension.WebShellItem{ID: "solo", Name: "Alpha Solo", Dir: "web"}, Digest: "d-solo"},
 		},
 	})
 	h.keepExtReport("m-beta", &extwire.Report{
 		WebShells: []extwire.WebShellRef{
-			{Extension: "shared-ext", Version: "2.0.0", Item: []byte(`{"id":"main","name":"Beta Main","dir":"web"}`), Digest: "d-beta"},
+			{Extension: "shared-ext", Version: "2.0.0", Item: extension.WebShellItem{ID: "main", Name: "Beta Main", Dir: "web"}, Digest: "d-beta"},
 		},
 	})
 
@@ -251,7 +251,7 @@ func TestWebShellMultiManagerPrecedenceAndDedup(t *testing.T) {
 		return extwire.WebShellBundle{
 			Extension: "shared-ext",
 			Version:   "1.0.0",
-			Item:      []byte(`{"id":"main","name":"Alpha Main","dir":"web"}`),
+			Item:      extension.WebShellItem{ID: "main", Name: "Alpha Main", Dir: "web"},
 			Digest:    "d-alpha",
 			Files:     map[string][]byte{"index.html": []byte("<html>ALPHA_FALLBACK</html>")},
 		}, nil
@@ -264,15 +264,15 @@ func TestWebShellMultiManagerPrecedenceAndDedup(t *testing.T) {
 	// same extension on different managers are both preserved.
 	h.keepExtReport("m-alpha", &extwire.Report{
 		WebShells: []extwire.WebShellRef{
-			{Extension: "shared-ext", Version: "1.0.0", Item: []byte(`{"id":"main","name":"Alpha Main","dir":"web"}`), Digest: "d-alpha"},
-			{Extension: "shared-ext", Version: "1.0.0", Item: []byte(`{"id":"compact","name":"Alpha Compact","dir":"compact"}`), Digest: "d-compact"},
+			{Extension: "shared-ext", Version: "1.0.0", Item: extension.WebShellItem{ID: "main", Name: "Alpha Main", Dir: "web"}, Digest: "d-alpha"},
+			{Extension: "shared-ext", Version: "1.0.0", Item: extension.WebShellItem{ID: "compact", Name: "Alpha Compact", Dir: "compact"}, Digest: "d-compact"},
 		},
 	})
 	merged := h.extReport()
 	var ids []string
 	for _, ws := range merged.WebShells {
 		if ws.Extension == "shared-ext" {
-			ids = append(ids, webShellRefID(ws))
+			ids = append(ids, string(ws.Item.ID))
 		}
 	}
 	if len(ids) != 2 {

@@ -1203,19 +1203,44 @@ public nonisolated struct ExtensionSkillItem: Codable, Hashable, Sendable {
     }
 }
 
+/// Identifies one web_shells contribution within its extension.
+/// It encodes as the bare string.
+public nonisolated struct ExtensionWebShellID: RawRepresentable, Codable, Hashable, Sendable, CustomStringConvertible {
+    public let rawValue: String
+
+    public init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+
+    public init(_ rawValue: String) {
+        self.rawValue = rawValue
+    }
+
+    public var description: String { rawValue }
+
+    public init(from decoder: Decoder) throws {
+        rawValue = try decoder.singleValueContainer().decode(String.self)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(rawValue)
+    }
+}
+
 /// A static Web/Desktop frontend bundle (docs "Web shells", #15396): a package directory containing index.html and
 /// static assets, served on the hub origin only when the user explicitly selects it, with a guaranteed ?shell=builtin
 /// fallback.
 public nonisolated struct ExtensionWebShellItem: Codable, Hashable, Sendable {
-    public var id: String
-    /// Display name shown in Settings › Advanced › Appearance.
+    public var id: ExtensionWebShellID
+    /// Display name shown in Settings › Appearance.
     public var name: String
     /// Short summary of the layout or workflow this shell provides.
     public var description: String?
     /// Directory inside the package containing index.html and static assets.
     public var dir: String
 
-    public init(id: String = "", name: String = "", description: String? = nil, dir: String = "") {
+    public init(id: ExtensionWebShellID = ExtensionWebShellID(""), name: String = "", description: String? = nil, dir: String = "") {
         self.id = id
         self.name = name
         self.description = description
@@ -1231,7 +1256,7 @@ public nonisolated struct ExtensionWebShellItem: Codable, Hashable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.id = (try? c.decodeIfPresent(String.self, forKey: .id)) ?? ""
+        self.id = (try? c.decodeIfPresent(ExtensionWebShellID.self, forKey: .id)) ?? ExtensionWebShellID("")
         self.name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
         self.description = try? c.decodeIfPresent(String.self, forKey: .description)
         self.dir = (try? c.decodeIfPresent(String.self, forKey: .dir)) ?? ""

@@ -290,11 +290,11 @@ type LookPackage struct {
 
 // WebShellRef is one extension's validated static Web/Desktop shell descriptor (metadata + content digest only).
 type WebShellRef struct {
-	Extension     string          `json:"extension"`
-	ExtensionName string          `json:"extension_name"`
-	Version       string          `json:"version"`
-	Item          json.RawMessage `json:"item"`
-	Digest        string          `json:"digest"`
+	Extension     string            `json:"extension"`
+	ExtensionName string            `json:"extension_name"`
+	Version       string            `json:"version"`
+	Item          wire.WebShellItem `json:"item"`
+	Digest        string            `json:"digest"`
 }
 
 // WebShellBundle is HubWebShellBundle's answer: the validated static files of one web shell.
@@ -302,9 +302,26 @@ type WebShellBundle struct {
 	Extension     string            `json:"extension"`
 	ExtensionName string            `json:"extension_name"`
 	Version       string            `json:"version"`
-	Item          json.RawMessage   `json:"item"`
+	Item          wire.WebShellItem `json:"item"`
 	Digest        string            `json:"digest"`
 	Files         map[string][]byte `json:"files"`
+}
+
+// WebShellView is an installed Web/Desktop shell entry as Web Settings lists it.
+type WebShellView struct {
+	Extension     string          `json:"extension"`
+	ExtensionName string          `json:"extension_name"`
+	Version       string          `json:"version"`
+	ID            wire.WebShellID `json:"id"`
+	Key           string          `json:"key"`
+	Name          string          `json:"name"`
+	Description   string          `json:"description,omitempty"`
+	Manager       string          `json:"manager,omitempty"`
+}
+
+// WebShellsResponse is the JSON answer of GET /api/v1/extensions/-/web-shells.
+type WebShellsResponse struct {
+	WebShells []WebShellView `json:"web_shells"`
 }
 
 // APIPrefix is one extension's part of the API. Receipts: the sends under it the hub keeps a receipt for, as for its

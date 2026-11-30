@@ -281,14 +281,10 @@ func (h *Hub) resolveWebShellCandidates(ctx context.Context, ext, id string) []w
 			continue
 		}
 		for _, ws := range r.WebShells {
-			if ws.Extension != ext {
+			if ws.Extension != ext || string(ws.Item.ID) != id {
 				continue
 			}
-			var decoded extension.WebShellItem
-			if err := json.Unmarshal(ws.Item, &decoded); err != nil || decoded.ID != id {
-				continue
-			}
-			out = append(out, webShellCandidate{managerID: mgrID, ref: ws, item: decoded})
+			out = append(out, webShellCandidate{managerID: mgrID, ref: ws, item: ws.Item})
 			break
 		}
 	}
@@ -322,7 +318,7 @@ func (h *Hub) findWebShellWithFetch(
 	fetch func(ctx context.Context, mgrID string) (extwire.WebShellBundle, error),
 ) (*cachedWebShell, bool) {
 	for _, cand := range h.resolveWebShellCandidates(ctx, ext, id) {
-		cacheKey := webShellCacheKey(cand.managerID, cand.ref, cand.item.ID)
+		cacheKey := webShellCacheKey(cand.managerID, cand.ref, string(cand.item.ID))
 		extWebShells.mu.Lock()
 		if hit := extWebShells.items[cacheKey]; hit != nil {
 			extWebShells.mu.Unlock()
@@ -389,7 +385,7 @@ func buildCachedWebShell(cacheKey, managerID string, bundle extwire.WebShellBund
 	}
 	shell := &cachedWebShell{
 		key:      cacheKey,
-		selector: extension.WebShellKey(bundle.Extension, item.ID),
+		selector: extension.WebShellKey(bundle.Extension, string(item.ID)),
 		fs:       mfs,
 		tags:     &rootTags{},
 	}
@@ -407,31 +403,27 @@ func buildCachedWebShell(cacheKey, managerID string, bundle extwire.WebShellBund
 // and deduplicates by canonical shell "key" so every listed entry matches the exact manager that findWebShell serves.
 func writeMergedWebShells(w http.ResponseWriter, answers []listAnswer) {
 	seen := map[string]bool{}
-	merged := []map[string]any{}
+	merged := []extwire.WebShellView{}
 	anyOK := false
 	for _, a := range answers {
 		if !a.ok() {
 			continue
 		}
-		var doc struct {
-			WebShells []map[string]any `json:"web_shells"`
-		}
+		var doc extwire.WebShellsResponse
 		if err := json.Unmarshal(a.body, &doc); err != nil {
 			continue
 		}
 		anyOK = true
 		for _, item := range doc.WebShells {
-			key, _ := item["key"].(string)
+			key := item.Key
 			if key == "" {
-				ext, _ := item["extension"].(string)
-				id, _ := item["id"].(string)
-				key = extension.WebShellKey(ext, id)
+				key = extension.WebShellKey(item.Extension, string(item.ID))
 			}
 			if key == "" || seen[key] {
 				continue
 			}
 			seen[key] = true
-			item["manager"] = a.id
+			item.Manager = a.id
 			merged = append(merged, item)
 		}
 	}
@@ -439,5 +431,5 @@ func writeMergedWebShells(w http.ResponseWriter, answers []listAnswer) {
 		writeMerged(w, "web_shells", answers)
 		return
 	}
-	writeJSON(w, map[string]any{"web_shells": merged})
+	writeJSON(w, extwire.WebShellsResponse{WebShells: merged})
 }

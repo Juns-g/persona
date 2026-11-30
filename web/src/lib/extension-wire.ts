@@ -452,13 +452,22 @@ export interface SkillItem {
 }
 
 /**
+ * Identifies one web_shells contribution within its extension.
+ */
+export type WebShellID = string & { readonly __brand: "WebShellID" };
+/** A WebShellID from its raw string. */
+export function webShellID(raw: string): WebShellID {
+  return raw as WebShellID;
+}
+
+/**
  * A static Web/Desktop frontend bundle (docs "Web shells", #15396): a package directory containing index.html and
  * static assets, served on the hub origin only when the user explicitly selects it, with a guaranteed ?shell=builtin
  * fallback.
  */
 export interface WebShellItem {
-  id: string;
-  /** Display name shown in Settings › Advanced › Appearance. */
+  id: WebShellID;
+  /** Display name shown in Settings › Appearance. */
   name: string;
   /** Short summary of the layout or workflow this shell provides. */
   description?: string;

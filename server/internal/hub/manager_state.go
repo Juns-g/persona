@@ -2,7 +2,6 @@ package hub
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"sort"
 	"sync"
@@ -248,28 +247,17 @@ func (h *Hub) extReport() extwire.Report {
 		}
 		beforeShells := slices.Clone(out.WebShells)
 		for _, ws := range r.WebShells {
-			wsID := webShellRefID(ws)
 			if !slices.ContainsFunc(beforeShells, func(o extwire.WebShellRef) bool {
 				if o.Extension != ws.Extension {
 					return false
 				}
-				return wsID == "" || webShellRefID(o) == wsID
+				return ws.Item.ID == "" || o.Item.ID == ws.Item.ID
 			}) {
 				out.WebShells = append(out.WebShells, ws)
 			}
 		}
 	}
 	return out
-}
-
-func webShellRefID(ws extwire.WebShellRef) string {
-	var item struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(ws.Item, &item); err != nil {
-		return ""
-	}
-	return item.ID
 }
 
 // extReporters are the managers with a report: the assistant first, then the others by id.

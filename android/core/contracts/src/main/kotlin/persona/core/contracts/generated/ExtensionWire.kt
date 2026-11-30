@@ -700,15 +700,24 @@ data class ExtensionSkillItem(
 )
 
 /**
+ * Identifies one web_shells contribution within its extension. It encodes as the bare string.
+ */
+@Serializable
+@JvmInline
+value class ExtensionWebShellID(val raw: String) {
+    override fun toString(): String = raw
+}
+
+/**
  * A static Web/Desktop frontend bundle (docs "Web shells", #15396): a package directory containing index.html and
  * static assets, served on the hub origin only when the user explicitly selects it, with a guaranteed ?shell=builtin
  * fallback.
  */
 @Serializable
 data class ExtensionWebShellItem(
-    val id: String = "",
+    val id: ExtensionWebShellID = ExtensionWebShellID(""),
     /**
-     * Display name shown in Settings › Advanced › Appearance.
+     * Display name shown in Settings › Appearance.
      */
     val name: String = "",
     /**

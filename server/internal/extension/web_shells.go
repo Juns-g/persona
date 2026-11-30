@@ -13,17 +13,17 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/nwverse/persona/sdk/go/wire"
 )
+
+// WebShellID identifies one web_shells contribution within its extension.
+type WebShellID = wire.WebShellID
 
 // WebShellItem is a purely declarative contribution to web_shells (docs/extensions/extensions.md "Web shells", #15396):
 // a static Web/Desktop frontend bundle inside the extension package that a user may opt into on the Hub origin,
 // with a guaranteed server-side fallback to the built-in Web UI (`?shell=builtin`).
-type WebShellItem struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-	Dir         string `json:"dir"`
-}
+type WebShellItem = wire.WebShellItem
 
 // Bounds for a web shell bundle inside a package: keeps memory/transfer predictable across local and remote managers
 // (matching LookMaxTotal for static declarative bundles).
@@ -42,15 +42,15 @@ func init() {
 		if err := strict(raw, &ws); err != nil {
 			return "", err
 		}
-		return ws.ID, ws.check()
+		return string(ws.ID), checkWebShell(ws)
 	}}
 }
 
-func (ws WebShellItem) check() error {
-	if !idPattern.MatchString(ws.ID) {
+func checkWebShell(ws WebShellItem) error {
+	if !idPattern.MatchString(string(ws.ID)) {
 		return fmt.Errorf("web_shell id %q: a-z0-9_-", ws.ID)
 	}
-	if slices.Contains(BuiltinWebShellIDs, ws.ID) {
+	if slices.Contains(BuiltinWebShellIDs, string(ws.ID)) {
 		return fmt.Errorf("web_shell %s: reserved id", ws.ID)
 	}
 	if n := utf8.RuneCountInString(strings.TrimSpace(ws.Name)); n == 0 || n > 40 {
@@ -127,7 +127,7 @@ func WebShellDigest(files map[string][]byte) string {
 }
 
 func walkWebShellFiles(ws WebShellItem, root string, load bool) (map[string][]byte, error) {
-	if err := ws.check(); err != nil {
+	if err := checkWebShell(ws); err != nil {
 		return nil, err
 	}
 	rootResolved, err := filepath.EvalSymlinks(root)
