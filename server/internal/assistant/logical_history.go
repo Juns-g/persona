@@ -155,6 +155,9 @@ func (s *Service) logicalFullItem(ctx context.Context, c *db.LogicalConversation
 	if !ok || projected.ID != p.ItemID {
 		return nil, logicalRefusal(ctx, "private_segment")
 	}
+	if seg.State == "retired" {
+		projected.RetiredSegment = true
+	}
 	if method == "session.image" {
 		var image proto.Image
 		if err := s.physicalHistoryCall(ctx, seg.MachineID, method, params, &image); err != nil {
@@ -306,7 +309,13 @@ func (s *Service) logicalHistoryPage(ctx context.Context, st logicalConversation
 			}
 			return page, logicalRefusal(ctx, "missing_generation")
 		}
-		if err := st.ObserveConversationSource(ctx, seg.MachineID, seg.SessionID, source.History); err != nil {
+		if source.Partial {
+			// Never let a degraded durable fallback overwrite a segment's observed source
+			// generation or project items from a mismatched/stale generation.
+			if seg.SourceHistory != "" && source.History != seg.SourceHistory {
+				return page, logicalRefusal(ctx, "unavailable")
+			}
+		} else if err := st.ObserveConversationSource(ctx, seg.MachineID, seg.SessionID, source.History); err != nil {
 			return page, err
 		}
 		strictQueried++
@@ -328,6 +337,9 @@ func (s *Service) logicalHistoryPage(ctx context.Context, st logicalConversation
 			}
 			if p.Through != nil && (projected.Seq < intValue(p.From) || projected.Seq > *p.Through) {
 				continue
+			}
+			if seg.State == "retired" {
+				projected.RetiredSegment = true
 			}
 			page.Items = append(page.Items, projected)
 		}

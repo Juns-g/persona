@@ -459,7 +459,7 @@
     "WebShellID": {
       "type": "string",
       "x-id": "WebShellID",
-      "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
       "description": "Identifies one web_shells contribution within its extension."
     },
     "WebShellItem": {

@@ -21,6 +21,7 @@ func TestWebShellManifestValidation(t *testing.T) {
 	bad := map[string]string{
 		"reserved builtin": `{"id": "builtin", "name": "Builtin", "dir": "dist"}`,
 		"reserved default": `{"id": "default", "name": "Default", "dir": "dist"}`,
+		"too long id (33)": `{"id": "a12345678901234567890123456789012", "name": "Long", "dir": "dist"}`,
 		"empty name":       `{"id": "x", "name": "   ", "dir": "dist"}`,
 		"bad dir escape":   `{"id": "x", "name": "X", "dir": "../dist"}`,
 		"hidden dir":       `{"id": "x", "name": "X", "dir": ".dist"}`,
@@ -31,6 +32,18 @@ func TestWebShellManifestValidation(t *testing.T) {
 		if _, err := Parse([]byte(doc)); err == nil {
 			t.Errorf("%s: expected error, got nil", label)
 		}
+	}
+	// Exact 32-char boundary matches manifest.schema.json WebShellID and idPattern.
+	id32 := strings.Repeat("a", 32)
+	doc32 := `{"manifest_version": 1, "id": "focus-ui", "name": "Focus UI", "version": "1.0.0", "contributes": {"web_shells": [{"id": "` + id32 + `", "name": "Boundary", "dir": "dist"}]}}`
+	if _, err := Parse([]byte(doc32)); err != nil {
+		t.Fatalf("32-char web_shell id should be valid, got %v", err)
+	}
+	if _, _, ok := ParseWebShellKey("focus-ui/" + id32); !ok {
+		t.Fatalf("ParseWebShellKey should accept 32-char id")
+	}
+	if _, _, ok := ParseWebShellKey("focus-ui/" + id32 + "b"); ok {
+		t.Fatalf("ParseWebShellKey should reject 33-char id")
 	}
 }
 
